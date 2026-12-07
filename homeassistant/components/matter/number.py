@@ -501,7 +501,8 @@ DISCOVERY_SCHEMAS = [
             # Spec defaults for AbsMinHeatSetpointLimit and AbsMaxHeatSetpointLimit
             native_min_value=7.0,
             native_max_value=30.0,
-            native_step=0.01,
+            # Steps finer than the °F display resolution can read back unchanged
+            native_step=0.1,
             mode=NumberMode.BOX,
         ),
         entity_class=MatterThermostatSetpointNumber,
@@ -536,7 +537,7 @@ DISCOVERY_SCHEMAS = [
             # Spec defaults for AbsMinCoolSetpointLimit and AbsMaxCoolSetpointLimit
             native_min_value=16.0,
             native_max_value=32.0,
-            native_step=0.01,
+            native_step=0.1,
             mode=NumberMode.BOX,
         ),
         entity_class=MatterThermostatSetpointNumber,

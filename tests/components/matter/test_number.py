@@ -738,6 +738,36 @@ async def test_thermostat_unoccupied_setpoint_fahrenheit(
     assert state.state == expected_state
 
 
+@pytest.mark.parametrize("node_fixture", ["mock_thermostat"])
+async def test_thermostat_unoccupied_setpoint_fahrenheit_step(
+    hass: HomeAssistant,
+    matter_client: MagicMock,
+    matter_node: MatterNode,
+) -> None:
+    """Test one step up from 72.01 °F reaches a different device value."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    set_node_attribute(matter_node, 1, 513, 20, 2223)
+    await trigger_subscription_callback(hass, matter_client)
+    state = hass.states.get(UNOCCUPIED_HEATING_SETPOINT_ENTITY_ID)
+    assert state
+    assert state.state == "72.01"
+    assert state.attributes["step"] == 0.1
+
+    matter_client.write_attribute.return_value = [
+        {
+            "Path": {"EndpointId": 1, "ClusterId": 513, "AttributeId": 20},
+            "Status": 0,
+        }
+    ]
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": UNOCCUPIED_HEATING_SETPOINT_ENTITY_ID, "value": 72.11},
+        blocking=True,
+    )
+    assert matter_client.write_attribute.call_args.kwargs["value"] == 2228
+
+
 # The fixture's FeatureMap is 423: Heating (1), Cooling (2) and Occupancy (4)
 @pytest.mark.parametrize(
     ("attributes", "heating", "cooling"),
