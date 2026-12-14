@@ -48,8 +48,35 @@
     "channel": {
       "name": "Channel {number}"
     },
+    "color_temperature_light": {
+      "name": "Color temperature light"
+    },
     "column": {
       "name": "Column {column}"
+    },
+    "dimmable_light": {
+      "name": "Dimmable light"
+    },
+    "dimmable_plug_in_unit": {
+      "name": "Dimmable plug-in unit"
+    },
+    "extended_color_light": {
+      "name": "Extended color light"
+    },
+    "fan": {
+      "name": "[%key:component::fan::title%]"
+    },
+    "mounted_dimmable_load_control": {
+      "name": "Mounted dimmable load control"
+    },
+    "mounted_on_off_control": {
+      "name": "Mounted on/off control"
+    },
+    "on_off_light": {
+      "name": "On/off light"
+    },
+    "on_off_plug_in_unit": {
+      "name": "On/off plug-in unit"
     },
     "position_bottom": {
       "name": "Bottom"

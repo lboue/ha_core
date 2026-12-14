@@ -21,9 +21,10 @@ from .common import snapshot_matter_devices
     [
         # A dual-socket plug: two On/Off Plug-in Unit endpoints of the same type.
         "eve_energy_20ecn4101",
-        # Multiple endpoints sharing a primary attribute but of different device
-        # types (a dimmer with an extra color endpoint).
+        # Output endpoints of different device types (a dimmer with an extra color
+        # endpoint), named after their device types or from vendor labels.
         "inovelli_vtm31",
+        "inovelli_vtm30",
         # Many Generic Switch (button) endpoints.
         "haojai_switch",
         # A window covering plus two Generic Switch endpoints, carrying semantic

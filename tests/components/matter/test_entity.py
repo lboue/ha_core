@@ -71,7 +71,7 @@ async def test_single_endpoint_platform_translation_key(
 
 
 @pytest.mark.usefixtures("matter_node")
-@pytest.mark.parametrize("node_fixture", ["inovelli_vtm31"])
+@pytest.mark.parametrize("node_fixture", ["aqara_light_switch_h2_eu_4105"])
 async def test_multi_endpoint_entity_translation_key(
     hass: HomeAssistant,
     entity_registry: er.EntityRegistry,
@@ -83,24 +83,24 @@ async def test_multi_endpoint_entity_translation_key(
     must still always be set for translations.
     """
     # Endpoint 1
-    entry_1 = entity_registry.async_get("light.inovelli_light_1")
+    entry_1 = entity_registry.async_get("light.aqara_smart_wall_switch_light_1")
     assert entry_1 is not None
     assert entry_1.translation_key == "light"
     assert entry_1.original_name == "Light (1)"
 
-    state_1 = hass.states.get("light.inovelli_light_1")
+    state_1 = hass.states.get("light.aqara_smart_wall_switch_light_1")
     assert state_1 is not None
-    assert state_1.name == "Inovelli Light (1)"
+    assert state_1.name == "Aqara Smart Wall Switch Light (1)"
 
-    # Endpoint 6
-    entry_6 = entity_registry.async_get("light.inovelli_light_6")
-    assert entry_6 is not None
-    assert entry_6.translation_key == "light"
-    assert entry_6.original_name == "Light (6)"
+    # Endpoint 2
+    entry_2 = entity_registry.async_get("light.aqara_smart_wall_switch_light_2")
+    assert entry_2 is not None
+    assert entry_2.translation_key == "light"
+    assert entry_2.original_name == "Light (2)"
 
-    state_6 = hass.states.get("light.inovelli_light_6")
-    assert state_6 is not None
-    assert state_6.name == "Inovelli Light (6)"
+    state_2 = hass.states.get("light.aqara_smart_wall_switch_light_2")
+    assert state_2 is not None
+    assert state_2.name == "Aqara Smart Wall Switch Light (2)"
 
 
 async def test_child_device_info_falls_back_to_node_device(

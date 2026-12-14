@@ -41,9 +41,12 @@ from .common import (
         # Sockets without semantic tags or vendor labels naming them don't split.
         ("tapo_smart_wi_fi_power_strip", 1, False),
         ("dewenwils_3_zone_transformer", 1, False),
-        # Endpoints sharing a primary attribute but of different device types are
-        # the same physical unit, so they are not split.
-        ("inovelli_vtm31", 1, False),
+        # Output endpoints of different device types (a dimmer's load and its LED
+        # bar) split, named after their device types.
+        ("inovelli_vtm31", 1, True),
+        # They are named from vendor labels when every endpoint has one.
+        ("inovelli_vtm30", 1, True),
+        ("inovelli_vtm30", 6, True),
         # Generic Switch (button) endpoints are not split.
         ("haojai_switch", 1, False),
         # A nested composed endpoint collapses onto its compose parent device.

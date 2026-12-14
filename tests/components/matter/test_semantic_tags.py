@@ -5,7 +5,14 @@ from unittest.mock import MagicMock, patch
 
 from chip.clusters import Objects as clusters
 from chip.clusters.Types import NullValue
-from matter_server.client.models.device_types import OnOffLight, OnOffPlugInUnit
+from matter_server.client.models.device_types import (
+    DeviceType,
+    DimmableLight,
+    ExtendedColorLight,
+    Fan,
+    OnOffLight,
+    OnOffPlugInUnit,
+)
 import pytest
 
 from homeassistant.components.matter.helpers import get_child_device_names
@@ -598,3 +605,57 @@ def test_null_manufacturer_code_is_standard(mfg_code: Any) -> None:
         1: _key("position_top"),
         2: _key("position_bottom"),
     }
+
+
+def _device_type(device_type: type[DeviceType]) -> list[dict[str, int]]:
+    """Return a raw DeviceTypeList with a single device type."""
+    return [{"0": device_type.device_type, "1": 1}]
+
+
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        pytest.param(
+            {"2/29/0": _device_type(Fan)},
+            {1: _key("on_off_plug_in_unit"), 2: _key("fan")},
+            id="device_type_names",
+        ),
+        pytest.param(
+            {
+                "1/29/0": _device_type(DimmableLight),
+                "2/29/0": _device_type(ExtendedColorLight),
+                "1/29/4": _position(TOP),
+                "2/29/4": _position(BOTTOM),
+            },
+            {1: _key("position_top"), 2: _key("position_bottom")},
+            id="tags_before_device_types",
+        ),
+        pytest.param(
+            {
+                **TP_LINK_DUAL_OUTDOOR_PLUG,
+                "0/40/21": 0x01040000,
+                "2/29/0": _device_type(OnOffLight),
+                "1/64/0": _fixed_label("Position", "Outlet"),
+                "2/64/0": _fixed_label("Position", "Night light"),
+            },
+            {1: ChildDeviceName(name="Outlet"), 2: ChildDeviceName(name="Night light")},
+            id="vendor_labels_from_matter_1_3",
+        ),
+        pytest.param(
+            {
+                "2/29/0": [
+                    {"0": OnOffPlugInUnit.device_type, "1": 1},
+                    {"0": OnOffLight.device_type, "1": 1},
+                ]
+            },
+            {},
+            id="no_single_device_type",
+        ),
+    ],
+)
+def test_mixed_device_types(
+    attributes: dict[str, Any], expected: dict[int, ChildDeviceName]
+) -> None:
+    """Test output endpoints of different device types split together."""
+    node = create_node_from_fixture(NODE_FIXTURE, attributes)
+    assert get_child_device_names(node) == expected

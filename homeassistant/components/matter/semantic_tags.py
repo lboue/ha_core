@@ -12,10 +12,22 @@ from typing import TYPE_CHECKING
 
 from chip.clusters import Objects as clusters
 from chip.clusters.Types import NullValue
+from matter_server.client.models.device_types import (
+    ColorTemperatureLight,
+    DimmableLight,
+    DimmablePlugInUnit,
+    ExtendedColorLight,
+    Fan,
+    MountedDimmableLoadControl,
+    MountedOnOffControl,
+    OnOffLight,
+    OnOffPlugInUnit,
+)
 
 from .util import get_clean_name
 
 if TYPE_CHECKING:
+    from matter_server.client.models.device_types import DeviceType
     from matter_server.client.models.node import MatterEndpoint
 
 NAMESPACE_COMMON_NUMBER = clusters.Globals.Enums.namespace.kCommonNumber
@@ -54,6 +66,21 @@ VENDOR_LABELING_LIST: dict[int, dict[int, list[str] | None]] = {
         32769: ["ha_entitylabel"],
         32770: ["ha_entitylabel"],
     },
+}
+
+# Translation keys of the output device types that name the child devices of a
+# node mixing several of them. Unlike siblings of one type, these endpoints don't
+# need tags or labels to be told apart.
+DEVICE_TYPE_NAMES: dict[type[DeviceType], str] = {
+    ColorTemperatureLight: "color_temperature_light",
+    DimmableLight: "dimmable_light",
+    DimmablePlugInUnit: "dimmable_plug_in_unit",
+    ExtendedColorLight: "extended_color_light",
+    Fan: "fan",
+    MountedDimmableLoadControl: "mounted_dimmable_load_control",
+    MountedOnOffControl: "mounted_on_off_control",
+    OnOffLight: "on_off_light",
+    OnOffPlugInUnit: "on_off_plug_in_unit",
 }
 
 # Basic Information SpecificationVersion of Matter 1.3. From 1.3, sibling
@@ -249,6 +276,13 @@ def _vendor_label_names(
         device_info.specificationVersion or 0
     ) >= SPECIFICATION_VERSION_1_3:
         return None
+    return _any_version_vendor_label_names(endpoints)
+
+
+def _any_version_vendor_label_names(
+    endpoints: Sequence[MatterEndpoint],
+) -> dict[int, ChildDeviceName] | None:
+    """Return the names of a group from vendor labels, for any Matter version."""
     labels: dict[int, str] = {}
     for endpoint in endpoints:
         if (label := _vendor_label(endpoint)) is None:
@@ -268,6 +302,18 @@ def _vendor_label_names(
         endpoint_id: ChildDeviceName(name=label)
         for endpoint_id, label in labels.items()
     }
+
+
+def _device_type_name(endpoint: MatterEndpoint) -> ChildDeviceName | None:
+    """Return the name of the endpoint's single output device type, if any."""
+    names = {
+        name
+        for device_type, name in DEVICE_TYPE_NAMES.items()
+        if device_type in endpoint.device_types
+    }
+    if len(names) != 1:
+        return None
+    return ChildDeviceName(translation_key=names.pop())
 
 
 def _per_endpoint(
@@ -302,6 +348,15 @@ NAME_SOURCES: tuple[
     _per_endpoint(_manufacturer_tag_label_name),
 )
 
+# Tags are only required to tell apart siblings of one device type, so a group
+# mixing output device types also uses vendor labels from Matter 1.3, and else
+# falls back to the device type names.
+MIXED_NAME_SOURCES = (
+    *NAME_SOURCES,
+    _any_version_vendor_label_names,
+    _per_endpoint(_device_type_name),
+)
+
 
 def _names_are_distinct(names: Iterable[ChildDeviceName]) -> bool:
     """Return if the names are distinct, independent of language."""
@@ -311,13 +366,16 @@ def _names_are_distinct(names: Iterable[ChildDeviceName]) -> bool:
 
 def resolve_group_names(
     endpoints: Sequence[MatterEndpoint],
+    sources: Sequence[
+        Callable[[Sequence[MatterEndpoint]], dict[int, ChildDeviceName] | None]
+    ] = NAME_SOURCES,
 ) -> dict[int, ChildDeviceName] | None:
     """Return the child device names of a group of sibling endpoints.
 
     The first source that names every endpoint of the group with distinct names
     is used for the whole group. If no source does, return None.
     """
-    for source in NAME_SOURCES:
+    for source in sources:
         if (names := source(endpoints)) is not None and _names_are_distinct(
             names.values()
         ):

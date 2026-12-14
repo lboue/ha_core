@@ -14,7 +14,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN, ID_TYPE_DEVICE_ID
-from .semantic_tags import ChildDeviceName, resolve_group_names
+from .semantic_tags import (
+    DEVICE_TYPE_NAMES,
+    MIXED_NAME_SOURCES,
+    ChildDeviceName,
+    resolve_group_names,
+)
 
 if TYPE_CHECKING:
     from chip.clusters.ClusterObjects import ClusterAttributeDescriptor
@@ -32,6 +37,11 @@ if TYPE_CHECKING:
 CHILD_DEVICE_TYPES: set[type[DeviceType]] = {
     OnOffPlugInUnit,
 }
+
+# Output device types whose endpoints split into child devices when a node mixes
+# several of them, e.g. the load and the LED bar of a dimmer, or a fan and its
+# light.
+MIXED_CHILD_DEVICE_TYPES: set[type[DeviceType]] = set(DEVICE_TYPE_NAMES)
 
 # Vendor clusters whose entities stay on the node device, also on an endpoint that
 # splits into a child device. The Eve Energy dual outlet carries the Eve cluster
@@ -206,6 +216,25 @@ def _endpoint_maps_to_node_device(endpoint: MatterEndpoint) -> bool:
     )
 
 
+def _get_mixed_group_names(
+    endpoints: list[MatterEndpoint],
+) -> dict[int, ChildDeviceName] | None:
+    """Return the child device names of the node's mixed output endpoints, if any."""
+    group = [
+        endpoint
+        for endpoint in endpoints
+        if MIXED_CHILD_DEVICE_TYPES & endpoint.device_types
+    ]
+    group_types = {
+        device_type
+        for endpoint in group
+        for device_type in MIXED_CHILD_DEVICE_TYPES & endpoint.device_types
+    }
+    if len(group) < 2 or len(group_types) < 2:
+        return None
+    return resolve_group_names(group, MIXED_NAME_SOURCES)
+
+
 def get_child_device_names(node: MatterNode) -> dict[int, ChildDeviceName]:
     """Return the child device name of every endpoint of the node that splits.
 
@@ -215,11 +244,21 @@ def get_child_device_names(node: MatterNode) -> dict[int, ChildDeviceName]:
     tags or vendor labels) names every endpoint of the group with distinct names,
     and those names don't collide with the names of another group of the node.
     An endpoint that isn't in the result doesn't split.
+
+    Before that, the endpoints of MIXED_CHILD_DEVICE_TYPES form one group when
+    they have more than one of these types between them, e.g. a fan and a light.
+    When one name source names them all with distinct names, they all split.
     """
+    node_endpoints = [
+        endpoint
+        for endpoint in node.endpoints.values()
+        if _endpoint_maps_to_node_device(endpoint)
+    ]
+    if (mixed_names := _get_mixed_group_names(node_endpoints)) is not None:
+        return mixed_names
+
     groups: list[list[MatterEndpoint]] = []
-    for endpoint in node.endpoints.values():
-        if not _endpoint_maps_to_node_device(endpoint):
-            continue
+    for endpoint in node_endpoints:
         if not (splittable_types := CHILD_DEVICE_TYPES & endpoint.device_types):
             continue
         linked = [
@@ -258,7 +297,7 @@ def endpoint_requires_child_device(endpoint: MatterEndpoint) -> bool:
     """
     # Skip naming the whole node for endpoints that can never split.
     if not _endpoint_maps_to_node_device(endpoint) or not (
-        CHILD_DEVICE_TYPES & endpoint.device_types
+        (CHILD_DEVICE_TYPES | MIXED_CHILD_DEVICE_TYPES) & endpoint.device_types
     ):
         return False
     return endpoint.endpoint_id in get_child_device_names(endpoint.node)
