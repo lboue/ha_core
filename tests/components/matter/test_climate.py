@@ -1584,6 +1584,14 @@ async def test_thermostat_schedule_selection_error(
         ),
         pytest.param(
             "eve_thermo_v5",
+            {},
+            EVE_THERMO_ENTITY_ID,
+            {"enabled": True, "duration": 30.0},
+            [("1/513/36", 30), ("1/513/35", 1)],
+            id="float-duration",
+        ),
+        pytest.param(
+            "eve_thermo_v5",
             {"1/513/36": 30},
             EVE_THERMO_ENTITY_ID,
             {"enabled": True},
@@ -1613,7 +1621,7 @@ async def test_set_thermostat_setpoint_hold(
     matter_client: MagicMock,
     matter_node: MatterNode,
     entity_id: str,
-    data: dict[str, bool | int],
+    data: dict[str, bool | float],
     writes: list[tuple[str, int | Nullable]],
 ) -> None:
     """Test timed and untimed holds independently of schedule support."""

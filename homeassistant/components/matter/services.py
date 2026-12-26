@@ -72,7 +72,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 {
                     probatio.Required(MatterServiceArgument.ENABLED): cv.boolean,
                     probatio.Optional(MatterServiceArgument.DURATION): probatio.All(
-                        int, probatio.Range(min=1, max=1440)
+                        probatio.Coerce(int), probatio.Range(min=1, max=1440)
                     ),
                 }
             ),
