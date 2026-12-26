@@ -94,9 +94,28 @@ SCHEDULE_SCHEMA = probatio.Schema(
     }
 )
 
-# Only compared with the stored schedule, so its other fields are not validated
+# Compared with the stored schedule: only check the structure, because a device
+# can store values that are refused in a new schedule, like no transitions
+ORIGINAL_TRANSITION_SCHEMA = probatio.Schema(
+    {
+        probatio.Required("days"): [str],
+        probatio.Required("time"): str,
+        probatio.Required("preset_handle"): probatio.Maybe(str),
+        probatio.Required("system_mode"): probatio.Maybe(str),
+        probatio.Required("heating_setpoint"): probatio.Maybe(probatio.Any(int, float)),
+        probatio.Required("cooling_setpoint"): probatio.Maybe(probatio.Any(int, float)),
+    }
+)
+
 ORIGINAL_SCHEDULE_SCHEMA = probatio.Schema(
-    {probatio.Required("handle"): HANDLE_SCHEMA}, extra=probatio.ALLOW_EXTRA
+    {
+        probatio.Required("handle"): HANDLE_SCHEMA,
+        probatio.Required("name"): probatio.Maybe(str),
+        probatio.Required("system_mode"): str,
+        probatio.Required("preset_handle"): probatio.Maybe(str),
+        probatio.Required("built_in"): probatio.Maybe(bool),
+        probatio.Required("transitions"): [ORIGINAL_TRANSITION_SCHEMA],
+    }
 )
 
 

@@ -411,6 +411,76 @@ async def test_save_schedule_invalid_format(
 
 
 @pytest.mark.parametrize(
+    "original",
+    [
+        pytest.param({"handle": "AQ=="}, id="missing-fields"),
+        pytest.param({**ORIGINAL, "active": True}, id="extra-field"),
+        pytest.param({**ORIGINAL, "name": 1}, id="wrong-type"),
+        pytest.param(
+            {**ORIGINAL, "transitions": [TRANSITION]}, id="transition-missing-fields"
+        ),
+        pytest.param(
+            {
+                **ORIGINAL,
+                "transitions": [{**ORIGINAL["transitions"][0], "active": True}],
+            },
+            id="transition-extra-field",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("matter_node")
+async def test_edit_schedule_invalid_original(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    matter_client: MagicMock,
+    original: dict[str, Any],
+) -> None:
+    """Test a malformed original is not reported as a changed schedule."""
+    response = await _send(
+        hass, hass_ws_client, "save_schedule", schedule=SCHEDULE, original=original
+    )
+    assert response["error"]["code"] == "invalid_format"
+    matter_client.write_atomic_attribute.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("stored", "original"),
+    [
+        pytest.param({"4": []}, {"transitions": []}, id="no-transition"),
+        pytest.param({"2": " Work "}, {"name": " Work "}, id="name-with-spaces"),
+        pytest.param(
+            {"4": [{**HEAT_TRANSITION, "5": 2000}]},
+            {"transitions": [{**ORIGINAL["transitions"][0], "heating_setpoint": 20}]},
+            id="integer-setpoint",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("matter_node")
+async def test_edit_schedule_original_as_stored(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    matter_client: MagicMock,
+    stored: dict[str, Any],
+    original: dict[str, Any],
+) -> None:
+    """Test a stored schedule can be edited even if it is not valid as a new one."""
+    matter_client.read.return_value = InteractionReport(
+        attributes={SCHEDULES_PATH: [{**SCHEDULES[0], **stored}]},
+        data_versions={"1/513": 7},
+        events=[],
+    )
+    response = await _send(
+        hass,
+        hass_ws_client,
+        "save_schedule",
+        schedule=SCHEDULE,
+        original={**ORIGINAL, **original},
+    )
+    assert response["success"]
+    matter_client.write_atomic_attribute.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
     ("change", "translation_key"),
     [
         pytest.param({"name": "Old"}, "thermostat_schedule_changed", id="name"),
