@@ -1,5 +1,6 @@
 """Matter climate platform."""
 
+from base64 import b64encode
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
@@ -8,6 +9,7 @@ from typing import Any, override
 from chip.clusters import Objects as clusters
 from chip.clusters.Types import Nullable, NullValue
 from matter_server.client.models import device_types
+from matter_server.client.models.node import MatterEndpoint
 from matter_server.common.helpers.util import create_attribute_path_from_attribute
 
 from homeassistant.components.climate import (
@@ -36,6 +38,7 @@ from .helpers import MatterConfigEntry, write_error_status
 from .models import MatterDiscoverySchema
 from .thermostat_helpers import (
     GetThermostatSchedulesResult,
+    PresetData,
     get_thermostat_schedules,
     set_thermostat_active_schedule,
     system_mode_to_hvac_mode,
@@ -369,6 +372,20 @@ class MatterClimate(MatterEntity, ClimateEntity, RestoreEntity):
             attribute=clusters.Thermostat.Attributes.ActivePresetHandle,
         )
         self._endpoint.set_attribute_value(active_preset_path, preset_handle)
+
+    @property
+    def matter_endpoint(self) -> MatterEndpoint:
+        """Return the endpoint of the thermostat."""
+        return self._endpoint
+
+    @property
+    def schedule_presets(self) -> list[PresetData]:
+        """Return the presets a schedule can use, named like the preset modes."""
+        return [
+            PresetData(handle=b64encode(handle).decode(), name=name)
+            for handle, name in self._preset_name_by_handle.items()
+            if handle is not None
+        ]
 
     async def async_get_thermostat_schedules(self) -> GetThermostatSchedulesResult:
         """Get the schedules stored on the thermostat."""

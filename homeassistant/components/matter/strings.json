@@ -1382,14 +1382,74 @@
     "set_credential_failed": {
       "message": "Failed to set credential: lock returned status `{status}`."
     },
+    "thermostat_not_found": {
+      "message": "No Matter thermostat was found for entity `{entity_id}`."
+    },
+    "thermostat_schedule_active": {
+      "message": "The active schedule cannot be removed. Activate another schedule first."
+    },
+    "thermostat_schedule_built_in": {
+      "message": "Built-in schedules cannot be removed."
+    },
+    "thermostat_schedule_changed": {
+      "message": "The schedule changed on the thermostat while it was being edited. Edit it again from the current version."
+    },
+    "thermostat_schedule_daily_transition_limit": {
+      "message": "A schedule can have at most {limit} transitions per day on this thermostat."
+    },
     "thermostat_schedule_data_missing": {
       "message": "The thermostat did not report all required schedule data."
+    },
+    "thermostat_schedule_limit": {
+      "message": "The thermostat cannot store more than {limit} schedules of this kind."
+    },
+    "thermostat_schedule_mode_not_supported": {
+      "message": "The thermostat does not support schedules for this mode."
     },
     "thermostat_schedule_name_ambiguous": {
       "message": "More than one schedule has this name. Use the schedule handle instead."
     },
+    "thermostat_schedule_name_not_supported": {
+      "message": "The thermostat does not support names for this kind of schedule."
+    },
+    "thermostat_schedule_name_too_long": {
+      "message": "The schedule name is too long."
+    },
     "thermostat_schedule_not_found": {
       "message": "No schedule with this name or handle was found on the thermostat."
+    },
+    "thermostat_schedule_preset_exclusive": {
+      "message": "The transition at {time} cannot combine a preset with a mode or a setpoint."
+    },
+    "thermostat_schedule_preset_not_found": {
+      "message": "The preset was not found on the thermostat."
+    },
+    "thermostat_schedule_presets_not_supported": {
+      "message": "The thermostat does not support presets for this kind of schedule."
+    },
+    "thermostat_schedule_setpoint_not_used": {
+      "message": "The transition at {time} has a setpoint that its mode does not use."
+    },
+    "thermostat_schedule_setpoint_required": {
+      "message": "The transition at {time} needs a preset or a setpoint for each temperature its mode controls."
+    },
+    "thermostat_schedule_setpoints_not_supported": {
+      "message": "The thermostat does not support setpoints for this kind of schedule."
+    },
+    "thermostat_schedule_transition_duplicate": {
+      "message": "More than one transition is set at {time} on the same day."
+    },
+    "thermostat_schedule_transition_limit": {
+      "message": "A schedule can have at most {limit} transitions on this thermostat."
+    },
+    "thermostat_schedule_transition_mode_not_supported": {
+      "message": "The thermostat does not support the mode of the transition at {time}."
+    },
+    "thermostat_schedule_write_conflict": {
+      "message": "The thermostat is busy or its data changed during the update. Try again."
+    },
+    "thermostat_schedule_write_failed": {
+      "message": "The thermostat refused the schedule: it returned status {status}."
     },
     "thermostat_schedules_not_supported": {
       "message": "The thermostat does not support Matter schedules."

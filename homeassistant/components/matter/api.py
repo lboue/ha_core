@@ -5,25 +5,41 @@ from collections.abc import Callable, Coroutine
 from functools import wraps
 from typing import Any, Concatenate
 
+from chip.clusters.Objects import Thermostat
 from matter_server.client.exceptions import ServerVersionTooOld
 from matter_server.client.models.node import MatterNode
 from matter_server.common.errors import MatterError
-from matter_server.common.helpers.util import dataclass_to_dict
+from matter_server.common.helpers.util import (
+    create_attribute_path_from_attribute,
+    dataclass_to_dict,
+)
 from matter_server.common.models import EventType, NetworkTopology
 import probatio
 
 from homeassistant.components import websocket_api
+from homeassistant.components.climate import HVACMode
+from homeassistant.components.climate.const import DATA_COMPONENT as CLIMATE_COMPONENT  # pylint: disable=home-assistant-component-root-import
 from homeassistant.components.websocket_api import ERR_NOT_SUPPORTED, ActiveConnection
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 
 from .adapter import MatterAdapter
-from .const import LOGGER
+from .climate import MatterClimate
+from .const import DOMAIN, LOGGER
 from .helpers import (
     MissingNode,
     get_matter,
     get_node_device_identifier,
     node_from_ha_device_id,
+)
+from .thermostat_helpers import (
+    SCHEDULE_DAYS,
+    get_thermostat_schedules,
+    remove_thermostat_schedule,
+    save_thermostat_schedule,
+    set_thermostat_active_schedule,
 )
 
 ID = "id"
@@ -38,6 +54,50 @@ TOPOLOGY_SCHEMA_VERSION = 13
 
 # seconds to wait for the device entry of a newly commissioned node
 COMMISSIONED_DEVICE_TIMEOUT = 5
+
+HANDLE_SCHEMA = probatio.All(probatio.Base64(), probatio.NonEmpty())
+SCHEDULE_MODES = (HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL)
+# The range Matter can encode, in degrees Celsius
+SETPOINT_SCHEMA = probatio.Maybe(
+    probatio.All(probatio.Coerce(float), probatio.Range(min=-273.15, max=327.67))
+)
+
+SCHEDULE_TRANSITION_SCHEMA = probatio.Schema(
+    {
+        probatio.Required("days"): probatio.All(
+            [probatio.In(SCHEDULE_DAYS)], probatio.Length(min=1)
+        ),
+        probatio.Required("time"): probatio.Match(r"^([01]\d|2[0-3]):[0-5]\d\Z"),
+        probatio.Optional("preset_handle", default=None): probatio.Maybe(HANDLE_SCHEMA),
+        probatio.Optional("system_mode", default=None): probatio.Maybe(
+            probatio.All(
+                probatio.In((HVACMode.OFF, *SCHEDULE_MODES)), probatio.Coerce(HVACMode)
+            )
+        ),
+        probatio.Optional("heating_setpoint", default=None): SETPOINT_SCHEMA,
+        probatio.Optional("cooling_setpoint", default=None): SETPOINT_SCHEMA,
+    }
+)
+
+SCHEDULE_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional("name", default=None): probatio.Maybe(
+            probatio.All(cv.string, probatio.Strip, probatio.NonEmpty())
+        ),
+        probatio.Required("system_mode"): probatio.All(
+            probatio.In(SCHEDULE_MODES), probatio.Coerce(HVACMode)
+        ),
+        probatio.Optional("preset_handle", default=None): probatio.Maybe(HANDLE_SCHEMA),
+        probatio.Required("transitions"): probatio.All(
+            [SCHEDULE_TRANSITION_SCHEMA], probatio.Length(min=1)
+        ),
+    }
+)
+
+# Only compared with the stored schedule, so its other fields are not validated
+ORIGINAL_SCHEDULE_SCHEMA = probatio.Schema(
+    {probatio.Required("handle"): HANDLE_SCHEMA}, extra=probatio.ALLOW_EXTRA
+)
 
 
 @callback
@@ -54,6 +114,10 @@ def async_register_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_interview_node)
     websocket_api.async_register_command(hass, websocket_network_topology)
     websocket_api.async_register_command(hass, websocket_subscribe_network_topology)
+    websocket_api.async_register_command(hass, websocket_subscribe_thermostat_schedules)
+    websocket_api.async_register_command(hass, websocket_set_thermostat_active_schedule)
+    websocket_api.async_register_command(hass, websocket_save_thermostat_schedule)
+    websocket_api.async_register_command(hass, websocket_remove_thermostat_schedule)
 
 
 def async_get_node(
@@ -529,3 +593,143 @@ async def websocket_subscribe_network_topology(
             )
         )
     initial_sent = True
+
+
+@callback
+def _get_thermostat(hass: HomeAssistant, entity_id: str) -> MatterClimate:
+    """Return the Matter thermostat with the entity ID."""
+    entity = (
+        component.get_entity(entity_id)
+        if (component := hass.data.get(CLIMATE_COMPONENT))
+        else None
+    )
+    if not isinstance(entity, MatterClimate):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="thermostat_not_found",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    return entity
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required(TYPE): "matter/thermostat/subscribe_schedules",
+        probatio.Required(ATTR_ENTITY_ID): cv.entity_id,
+    }
+)
+@callback
+def websocket_subscribe_thermostat_schedules(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Subscribe to the schedules, limits and presets of a thermostat."""
+    thermostat = _get_thermostat(hass, msg[ATTR_ENTITY_ID])
+    endpoint = thermostat.matter_endpoint
+
+    @callback
+    def get_schedules() -> dict[str, Any]:
+        return {
+            **get_thermostat_schedules(endpoint),
+            "presets": thermostat.schedule_presets,
+        }
+
+    schedules = get_schedules()
+
+    @callback
+    def forward_schedules(event: EventType, data: Any) -> None:
+        connection.send_event(msg[ID], get_schedules())
+
+    unsubscribes = [
+        thermostat.matter_client.subscribe_events(
+            callback=forward_schedules,
+            event_filter=EventType.ATTRIBUTE_UPDATED,
+            node_filter=endpoint.node.node_id,
+            attr_path_filter=create_attribute_path_from_attribute(
+                endpoint.endpoint_id, attribute
+            ),
+        )
+        for attribute in (
+            Thermostat.Attributes.Schedules,
+            Thermostat.Attributes.ActiveScheduleHandle,
+            Thermostat.Attributes.Presets,
+        )
+    ]
+
+    @callback
+    def unsubscribe() -> None:
+        for unsub in unsubscribes:
+            unsub()
+
+    connection.subscriptions[msg[ID]] = unsubscribe
+    connection.send_result(msg[ID])
+    connection.send_event(msg[ID], schedules)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required(TYPE): "matter/thermostat/set_active_schedule",
+        probatio.Required(ATTR_ENTITY_ID): cv.entity_id,
+        probatio.Required("schedule_handle"): HANDLE_SCHEMA,
+    }
+)
+@websocket_api.async_response
+@async_handle_failed_command
+async def websocket_set_thermostat_active_schedule(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Activate a schedule stored on a thermostat."""
+    thermostat = _get_thermostat(hass, msg[ATTR_ENTITY_ID])
+    await set_thermostat_active_schedule(
+        thermostat.matter_client,
+        thermostat.matter_endpoint,
+        schedule_handle=msg["schedule_handle"],
+    )
+    connection.send_result(msg[ID])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required(TYPE): "matter/thermostat/save_schedule",
+        probatio.Required(ATTR_ENTITY_ID): cv.entity_id,
+        probatio.Required("schedule"): SCHEDULE_SCHEMA,
+        probatio.Optional("original"): ORIGINAL_SCHEDULE_SCHEMA,
+    }
+)
+@websocket_api.async_response
+@async_handle_failed_command
+async def websocket_save_thermostat_schedule(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Add a schedule to a thermostat, or replace the original one."""
+    thermostat = _get_thermostat(hass, msg[ATTR_ENTITY_ID])
+    await save_thermostat_schedule(
+        thermostat.matter_client,
+        thermostat.matter_endpoint,
+        msg["schedule"],
+        msg.get("original"),
+    )
+    connection.send_result(msg[ID])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required(TYPE): "matter/thermostat/remove_schedule",
+        probatio.Required(ATTR_ENTITY_ID): cv.entity_id,
+        probatio.Required("schedule_handle"): HANDLE_SCHEMA,
+    }
+)
+@websocket_api.async_response
+@async_handle_failed_command
+async def websocket_remove_thermostat_schedule(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remove a schedule from a thermostat."""
+    thermostat = _get_thermostat(hass, msg[ATTR_ENTITY_ID])
+    await remove_thermostat_schedule(
+        thermostat.matter_client, thermostat.matter_endpoint, msg["schedule_handle"]
+    )
+    connection.send_result(msg[ID])
