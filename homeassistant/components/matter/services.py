@@ -2,6 +2,7 @@
 
 import probatio
 
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.components.lock import DOMAIN as LOCK_DOMAIN
 from homeassistant.components.water_heater import DOMAIN as WATER_HEATER_DOMAIN
 from homeassistant.core import HomeAssistant, SupportsResponse, callback
@@ -26,6 +27,65 @@ from .const import (
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the Matter services."""
+
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        MatterService.GET_THERMOSTAT_SCHEDULES,
+        entity_domain=CLIMATE_DOMAIN,
+        schema={},
+        func="async_get_thermostat_schedules",
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        MatterService.SET_THERMOSTAT_ACTIVE_SCHEDULE,
+        entity_domain=CLIMATE_DOMAIN,
+        schema=probatio.All(
+            cv.make_entity_service_schema(
+                {
+                    probatio.Optional(
+                        MatterServiceArgument.SCHEDULE_HANDLE
+                    ): probatio.All(probatio.Base64(), probatio.NonEmpty()),
+                    probatio.Optional(
+                        MatterServiceArgument.SCHEDULE_NAME
+                    ): probatio.All(str, probatio.NonEmpty()),
+                }
+            ),
+            probatio.ExactlyOne(
+                MatterServiceArgument.SCHEDULE_HANDLE,
+                MatterServiceArgument.SCHEDULE_NAME,
+            ),
+        ),
+        func="async_set_thermostat_active_schedule",
+    )
+
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        MatterService.SET_THERMOSTAT_SETPOINT_HOLD,
+        entity_domain=CLIMATE_DOMAIN,
+        schema=probatio.All(
+            cv.make_entity_service_schema(
+                {
+                    probatio.Required(MatterServiceArgument.ENABLED): cv.boolean,
+                    probatio.Optional(MatterServiceArgument.DURATION): probatio.All(
+                        int, probatio.Range(min=1, max=1440)
+                    ),
+                }
+            ),
+            probatio.Check(
+                lambda data: (
+                    data[MatterServiceArgument.ENABLED]
+                    or MatterServiceArgument.DURATION not in data
+                ),
+                "A duration can only be specified when enabling a setpoint hold",
+            ),
+        ),
+        func="async_set_thermostat_setpoint_hold",
+    )
 
     service.async_register_platform_entity_service(
         hass,
