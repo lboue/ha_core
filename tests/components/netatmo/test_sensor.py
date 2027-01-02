@@ -388,6 +388,56 @@ async def test_climate_battery_sensor(
     assert hass.states.get(f"{prefix}battery").state == "75"
 
 
+async def test_remote_battery_sensor(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a remote reports its battery although it is never reachable."""
+    battery_state = "full"
+
+    def set_remote_battery(payload: dict[str, Any]) -> None:
+        """Set the remote battery state in the backend response."""
+        if not isinstance(payload.get("body"), dict):
+            return
+
+        for module in payload["body"].get("home", {}).get("modules", []):
+            if module["id"] == "12:34:56:80:00:c3:69:3c" and "reachable" in module:
+                assert module["reachable"] is False
+                module["battery_state"] = battery_state
+
+    async def fake_post(*args: Any, **kwargs: Any):
+        """Return backend data with the remote battery state."""
+        kwargs["msg_callback"] = set_remote_battery
+        return await fake_post_request(hass, *args, **kwargs)
+
+    entity_id = "sensor.commande_sans_fil_battery"
+
+    with (
+        selected_platforms([Platform.SENSOR]),
+        patch(
+            "homeassistant.components.netatmo.api.AsyncConfigEntryNetatmoAuth"
+        ) as mock_auth,
+    ):
+        mock_auth.return_value.async_post_request.side_effect = fake_post
+        mock_auth.return_value.async_post_api_request.side_effect = fake_post
+        mock_auth.return_value.async_addwebhook.side_effect = AsyncMock()
+        mock_auth.return_value.async_dropwebhook.side_effect = AsyncMock()
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert hass.states.get(entity_id).state == "90"
+
+        battery_state = "low"
+        # Poll several times so the coordinator's API throttling does not hide the update
+        for _ in range(11):
+            freezer.tick(timedelta(seconds=30))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(entity_id).state == "25"
+
+
 @pytest.mark.parametrize(
     "cleared_end_time",
     [

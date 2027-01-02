@@ -154,6 +154,9 @@ class NetatmoSensorEntityDescription(SensorEntityDescription):
     # available; the entity may still become unavailable
     # when the device is unreachable.
     is_sticky: bool | None = None
+    # Set to False for devices that report as unreachable
+    # even when they work, such as the Legrand remotes.
+    requires_reachable: bool = True
     value_fn: Callable[[StateType], StateType] = lambda x: x
 
 
@@ -444,6 +447,18 @@ NETATMO_OPENING_SENSOR_DESCRIPTIONS: Final[list[NetatmoSensorEntityDescription]]
     ),
 ]
 
+NETATMO_REMOTE_SENSOR_DESCRIPTIONS: Final[list[NetatmoSensorEntityDescription]] = [
+    NetatmoSensorEntityDescription(
+        key="battery",
+        netatmo_name="battery",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement=UnitOfRatio.PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.BATTERY,
+        requires_reachable=False,
+    ),
+]
+
 DEVICE_CATEGORY_CLIMATE_BATTERY_SENSORS: Final[
     dict[NetatmoDeviceCategory, list[NetatmoSensorEntityDescription]]
 ] = {
@@ -454,6 +469,7 @@ DEVICE_CATEGORY_NEW_SENSORS: Final[
     dict[NetatmoDeviceCategory, list[NetatmoSensorEntityDescription]]
 ] = {
     NetatmoDeviceCategory.opening: NETATMO_OPENING_SENSOR_DESCRIPTIONS,
+    NetatmoDeviceCategory.remote: NETATMO_REMOTE_SENSOR_DESCRIPTIONS,
 }
 
 DEVICE_CATEGORY_WEATHER_SENSORS: Final[
@@ -478,6 +494,7 @@ DEVICE_CATEGORY_SENSOR_URLS: Final[dict[NetatmoDeviceCategory, str]] = {
     NetatmoDeviceCategory.climate: CONF_URL_ENERGY,
     NetatmoDeviceCategory.meter: CONF_URL_ENERGY,
     NetatmoDeviceCategory.opening: CONF_URL_SECURITY,
+    NetatmoDeviceCategory.remote: CONF_URL_CONTROL,
     NetatmoDeviceCategory.switch: CONF_URL_CONTROL,
     NetatmoDeviceCategory.dimmer: CONF_URL_CONTROL,
 }
@@ -895,12 +912,13 @@ class NetatmoSensor(NetatmoBaseSensor):
     # retrieve value from device, if not set key is used.
     # Value is set unavailable if device is not reachable
     # except is_sticky, otherwise it is set to the
-    # processed value
+    # processed value. Reachability is ignored when
+    # requires_reachable is False.
     @callback
     @override
     def async_update_callback(self) -> None:
         """Update the entity's state."""
-        if not self.device.reachable:
+        if self.entity_description.requires_reachable and not self.device.reachable:
             if self.available:
                 self._attr_available = False
             if not self.entity_description.is_sticky:

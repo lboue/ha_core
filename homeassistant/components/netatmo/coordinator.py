@@ -507,6 +507,7 @@ class NetatmoDataHandler:
                 NETATMO_CREATE_OPENING_BINARY_SENSOR,
                 NETATMO_CREATE_SENSOR,
             ],
+            NetatmoDeviceCategory.remote: [NETATMO_CREATE_SENSOR],
         }
         for module in home.modules.values():
             if not module.device_category:
